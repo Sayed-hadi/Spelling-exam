@@ -1,0 +1,233 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Spelling Test — Voice Driven</title>
+  <style>
+    :root{--bg:#f7f7fb;--card:#fff;--accent:#4f46e5;--success:#16a34a;--danger:#dc2626}
+    *{box-sizing:border-box}
+    body{font-family:Inter, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial; margin:0;background:var(--bg);color:#0f172a}
+    .wrap{max-width:820px;margin:48px auto;padding:20px}
+    .card{background:var(--card);border-radius:12px;padding:22px;box-shadow:0 6px 20px rgba(16,24,40,0.06)}
+    h1{margin:0 0 8px;font-size:22px}
+    p.desc{margin:0 0 18px;color:#475569}
+    .controls{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}
+    button{background:var(--accent);color:white;border:0;padding:10px 14px;border-radius:8px;cursor:pointer;font-weight:600}
+    button.secondary{background:#eef2ff;color:var(--accent);border:1px solid rgba(79,70,229,0.12)}
+    button.small{padding:8px 10px;font-size:14px}
+    .status{margin:14px 0;display:flex;gap:12px;align-items:center}
+    .big{font-size:28px;font-weight:700}
+    input[type=text]{width:100%;padding:12px;border-radius:8px;border:1px solid #e6e9ef;font-size:16px}
+    .feedback{margin-top:12px;font-weight:700}
+    .correct{color:var(--success)}
+    .wrong{color:var(--danger)}
+    .meta{display:flex;justify-content:space-between;margin-top:18px;color:#64748b}
+    .small-muted{font-size:13px;color:#94a3b8}
+    .footer{margin-top:18px;font-size:13px;color:#64748b}
+    label{font-size:13px;color:#334155}
+    .options{display:flex;gap:10px;align-items:center}
+    .chip{background:#f1f5f9;padding:6px 8px;border-radius:8px;font-size:13px}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card">
+      <h1>Spelling Test — Voice Driven</h1>
+      <p class="desc">The app will speak each word **twice**. Type the correct spelling and press <strong>Check</strong> (or Enter). Use Next to move on. Only the provided word list is used.</p>
+
+      <div class="controls">
+        <button id="startBtn">Start Test</button>
+        <button id="repeatBtn" class="secondary small">🔁 Repeat (x2)</button>
+        <button id="checkBtn" class="secondary small">✔ Check</button>
+        <button id="nextBtn" class="secondary small">Next →</button>
+        <div class="options" style="margin-left:auto">
+          <label class="chip"><input id="shuffle" type="checkbox" style="margin-right:6px"> Shuffle</label>
+          <label class="chip"><input id="autonext" type="checkbox" style="margin-right:6px"> Auto-next on correct</label>
+        </div>
+      </div>
+
+      <div class="status">
+        <div>
+          <div class="small-muted">Current word</div>
+          <div id="wordLabel" class="big">—</div>
+        </div>
+        <div style="flex:1">
+          <label for="answer">Type the word you hear:</label>
+          <input id="answer" type="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" />
+          <div id="feedback" class="feedback"></div>
+        </div>
+        <div style="width:170px;text-align:right">
+          <div class="small-muted">Score</div>
+          <div id="score" style="font-weight:800;font-size:20px">0 / 0</div>
+        </div>
+      </div>
+
+      <div class="meta">
+        <div class="small-muted">Words available: <span id="totalWords">0</span></div>
+        <div class="small-muted">Progress: <span id="progress">0%</span></div>
+      </div>
+
+      <div class="footer">Notes: make sure your browser allows sound. Best in Chrome/Edge/Firefox on desktop or mobile. Speech uses your device's default voice.</div>
+    </div>
+  </div>
+
+  <script>
+    // WORD LIST (exactly the words you provided)
+    const WORDS = [
+      // Rating and qualities
+      'reasonable','satisfactory','dangerous','safe','strongly recommended','poor quality','satisfied','disappointed','efficient','luxurious','colored','spotted','striped','expensive','cheap',
+      // Touring
+      'tourist guided tour','ticket office','souvenir','trip','guest','reservation','view','culture','memorable','single double bedded room','picnic','tourist attraction','hostel','suite','aquarium',
+      // Verbs
+      'train','develop','collect','supervise','mark','edit','revise','exhibit','donate','surpass','register','support','hunt','persuade','concentrate','discuss','suggest','arrange','borrow','immigrate','review','learn','touch',
+      // Adjectives
+      'energetic','social','ancient','necessary','fantastic','exciting','fabulous','dull','comfortable','convenient','suitable','affordable','voluntary','mandatory','compulsory','temporary','permanent','Immense','vast','salty','extinct','vulnerable','pessimistic','optimistic','realistic','practical','knowledgeable','flexible','confident','Western','intensive','tranquil','spectacular','intact','various'
+    ];
+
+    // State
+    let pool = [];
+    let index = 0;
+    let score = 0;
+    let totalSeen = 0;
+
+    // Elements
+    const startBtn = document.getElementById('startBtn');
+    const repeatBtn = document.getElementById('repeatBtn');
+    const checkBtn = document.getElementById('checkBtn');
+    const nextBtn = document.getElementById('nextBtn');
+    const wordLabel = document.getElementById('wordLabel');
+    const answerInput = document.getElementById('answer');
+    const feedback = document.getElementById('feedback');
+    const scoreLabel = document.getElementById('score');
+    const totalWordsLabel = document.getElementById('totalWords');
+    const progressLabel = document.getElementById('progress');
+    const shuffleBox = document.getElementById('shuffle');
+    const autoNextBox = document.getElementById('autonext');
+
+    // Init display
+    totalWordsLabel.textContent = WORDS.length;
+    updateScore();
+
+    function resetPool(){
+      pool = WORDS.slice();
+      if (shuffleBox.checked) pool = shuffleArray(pool);
+      index = 0;
+      score = 0;
+      totalSeen = 0;
+      updateScore();
+      setLabel('Ready — press Start');
+      feedback.textContent = '';
+      updateProgress();
+    }
+
+    function setLabel(t){ wordLabel.textContent = t; }
+
+    function speakWord(word, times=2){
+      if (!('speechSynthesis' in window)){
+        alert('Sorry — your browser does not support speech synthesis.');
+        return;
+      }
+      // Cancel any existing utterances
+      window.speechSynthesis.cancel();
+      let utter1 = new SpeechSynthesisUtterance(word);
+      utter1.rate = 0.95;
+      // Speak twice with a short pause
+      window.speechSynthesis.speak(utter1);
+      setTimeout(()=>{
+        let utter2 = new SpeechSynthesisUtterance(word);
+        utter2.rate = 0.95;
+        window.speechSynthesis.speak(utter2);
+      }, 700);
+    }
+
+    function currentWord(){
+      return pool[index];
+    }
+
+    function checkAnswer(){
+      const user = answerInput.value.trim();
+      const correct = currentWord();
+      totalSeen++;
+      const normalized = (s)=>s.replace(/\s+/g,' ').trim().toLowerCase();
+      if (normalized(user) === normalized(correct)){
+        score++;
+        feedback.textContent = 'Correct ✓';
+        feedback.className = 'feedback correct';
+        updateScore();
+        if (autoNextBox.checked){ setTimeout(()=>goNext(), 700); }
+      } else {
+        feedback.innerHTML = `Wrong ✖ — correct: <strong>${correct}</strong>`;
+        feedback.className = 'feedback wrong';
+        updateScore();
+      }
+    }
+
+    function goNext(){
+      answerInput.value = '';
+      feedback.textContent = '';
+      if (index < pool.length - 1){
+        index++;
+        setLabel('Listen...');
+        speakWord(currentWord());
+      } else {
+        // Reached end
+        setLabel('Test finished — well done!');
+      }
+      updateProgress();
+    }
+
+    function updateScore(){
+      scoreLabel.textContent = `${score} / ${totalSeen}`;
+    }
+
+    function updateProgress(){
+      const done = Math.min(index, pool.length);
+      const pct = Math.round(((index) / pool.length) * 100);
+      progressLabel.textContent = (isNaN(pct) ? 0 : pct) + '%';
+    }
+
+    // Utilities
+    function shuffleArray(arr){
+      const a = arr.slice();
+      for (let i = a.length-1;i>0;i--){
+        const j = Math.floor(Math.random()*(i+1));
+        [a[i],a[j]]=[a[j],a[i]];
+      }
+      return a;
+    }
+
+    // Event handlers
+    startBtn.addEventListener('click', ()=>{
+      resetPool();
+      setLabel('Listen...');
+      speakWord(currentWord());
+      answerInput.focus();
+    });
+
+    repeatBtn.addEventListener('click', ()=>{
+      if (!pool.length) return; speakWord(currentWord());
+    });
+
+    checkBtn.addEventListener('click', ()=>{
+      if (!pool.length){ feedback.textContent='Press Start first'; return; }
+      checkAnswer();
+    });
+
+    nextBtn.addEventListener('click', ()=>{
+      if (!pool.length){ feedback.textContent='Press Start first'; return; }
+      goNext();
+    });
+
+    answerInput.addEventListener('keydown', (e)=>{
+      if (e.key === 'Enter'){
+        e.preventDefault();
+        checkAnswer();
+      }
+    });
+
+    // On load
+    resetPool();
+  </script>
+</body>
+</html>
